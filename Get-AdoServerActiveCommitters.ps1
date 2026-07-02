@@ -281,8 +281,17 @@ Write-Host ''
 # ----------------------------------------------------------------------------
 #  REST helper with retry/backoff on throttling and transient 5xx
 # ----------------------------------------------------------------------------
+# Some on-prem ADO Server versions expose these resources only as *preview* at
+# api-version 7.0 and reject the plain version with HTTP 400
+# (VssInvalidPreviewVersionException: "...The -preview flag must be supplied ...
+# For example: 7.0-preview"). The first time we see that, flip to the "-preview"
+# api-version for this and every subsequent call.
+$script:UsePreview = $false
+function ConvertTo-PreviewUri { param([string]$Uri) $Uri -replace '(api-version=\d+(?:\.\d+)?)(&|$)', '$1-preview$2' }
+
 function Invoke-Ado {
     param([string]$Uri, [int]$MaxRetries = 4)
+    if ($script:UsePreview) { $Uri = ConvertTo-PreviewUri $Uri }
     $script:LastUri = $Uri
     for ($attempt = 1; ; $attempt++) {
         try {
@@ -291,6 +300,22 @@ function Invoke-Ado {
         catch {
             $status = $null
             if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            $body = "$($_.ErrorDetails.Message) $($_.Exception.Message)"
+
+            # Server insists on the -preview api-version: switch globally, then retry
+            # this same call so the whole run transparently uses 7.0-preview.
+            if (-not $script:UsePreview -and $status -eq 400 -and
+                $body -match '(?i)under preview|VssInvalidPreviewVersion|-preview flag') {
+                $previewUri = ConvertTo-PreviewUri $Uri
+                if ($previewUri -ne $Uri) {
+                    $script:UsePreview = $true
+                    Write-Dot 'Server requires the -preview api-version; switching to 7.0-preview for all calls'
+                    $Uri = $previewUri
+                    $script:LastUri = $Uri
+                    continue
+                }
+            }
+
             # Fail fast on clearly non-transient failures (auth, cert/TLS, DNS, refused) so a wrong
             # URL/PAT/cert surfaces immediately with a clear message instead of after retry backoff.
             $nonRetryable = ($status -in 400, 401, 403, 404, 405) -or

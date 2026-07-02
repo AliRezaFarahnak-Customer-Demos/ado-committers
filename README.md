@@ -120,6 +120,7 @@ The report shows three counts:
 | **401 / 403** | PAT expired or missing the **Code (Read)** scope. |
 | **TLS / certificate** error | Re-run with `-SkipCertificateCheck`. |
 | **404 / 4xx** | Check the collection URL and that this is Azure DevOps Server 2022. |
+| **400 `VssInvalidPreviewVersionException`** (`...must be supplied ... 7.0-preview`) | Handled automatically — the script detects this and retries every call with the `-preview` api-version. No action needed. |
 
 On any failure the script writes `run.log` and `error.txt` to the output folder — send both to your Microsoft contact for diagnosis.
 
